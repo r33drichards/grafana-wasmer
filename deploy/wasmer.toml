@@ -1,0 +1,26 @@
+[package]
+version = "13.4.0-wasmer.1"
+description = "Grafana Wasm backend with managed MySQL"
+license = "AGPL-3.0-only"
+license-file = "runtime-home/LICENSE"
+repository = "https://github.com/r33drichards/grafana-wasmer"
+entrypoint = "grafana"
+
+[fs]
+"/grafana" = "runtime-home"
+"/config" = "config"
+"/etc/ssl/certs" = "certificates"
+
+[[module]]
+name = "grafana"
+source = "grafana.wasm"
+abi = "wasi"
+
+[[command]]
+name = "grafana"
+module = "grafana"
+runner = "https://webc.org/runner/wasi"
+
+[command.annotations.wasi]
+main-args = ["server", "--homepath=/grafana", "--config=/config/grafana.ini"]
+env = ["SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt", "HOME=/tmp/grafana", "GOMEMLIMIT=1GiB"]

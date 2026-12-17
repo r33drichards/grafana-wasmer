@@ -2,6 +2,16 @@ name: Grafana Wasmer runtime proof
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '*.go'
+      - '*.py'
+      - 'reproduction-patches.json'
+      - 'ci/reproduce.py'
+      - 'ci/test-*.py'
+      - 'ci/wasm-*.go'
+      - '.github/workflows/wasmer.yml'
 
 permissions:
   contents: read

@@ -2,7 +2,11 @@
 
 This is a reproducible portability investigation of Grafana 13.4.0
 (`4382f47d9e675888cc1d547a3c6dd559b255a358`) with Go 1.27.4 and Wasmer 7.6.0.
-**It is not a working Wasmer deployment yet.**
+The actual Wasm backend passed all 16 API assertions, including MySQL-backed
+restart persistence, in [run 49987708139](https://github.com/r33drichards/grafana-wasmer/actions/runs/49987708139).
+Automatic Edge deployment is configured in [deploy/README.md](deploy/README.md);
+the deployment workflow reports the live URL only after preview and live checks.
+Runtime proof alone does not establish Edge compatibility.
 
 The full backend compiles to a 670 MiB Wasm module. Dependency ports retain
 MySQL/PostgreSQL authorization logic and return errors for unsupported SQLite,
@@ -41,7 +45,7 @@ passed that A/B regression (unguarded read timed out; guarded case completed
 database health, negative/positive authentication, dashboard save/load and
 datasource query checks. The signal guard therefore recovered initial startup.
 Restart then failed with `sock_bind: Address already in use`; the first process
-group was already empty. **Restart persistence is not yet proven.**
+group was already empty. This historical failure was fixed in the later run above.
 
 The socket overlay lacked native Go's default listener `SO_REUSEADDR` setting.
 It now sets WASIX `ReuseAddr` before binding and propagates errors; it does not
@@ -51,8 +55,8 @@ and [Wasmer's socket-option ABI](https://github.com/wasmerio/wasmer/blob/v7.6.0/
 A mandatory remote preflight runs three separate Wasm listeners consecutively
 on the same address, byte-checks each exchange against a native client, observes
 server-side TIME_WAIT, and requires a concurrent listener to fail specifically
-with address-in-use. This restart fix and the complete backend persistence test
-still require remote validation. Existing authentication assertions are unchanged.
+with address-in-use. Run 49987708139 passed this restart fix and the complete
+backend persistence test. Existing authentication assertions are unchanged.
 Bounded Go stack/heap samples remain enabled. The harness cleanup fix is now
 verified: timeout and Wasmer shared the wrapper's process group, which was empty
 after termination; the runner reported no individual orphan process IDs.
@@ -81,5 +85,6 @@ portable. Full Grafana feature compatibility is not established by this smoke te
 Grafana is AGPL-3.0-only: https://github.com/grafana/grafana/tree/4382f47d9e675888cc1d547a3c6dd559b255a358
 Dependency versions and all modifications are recorded in the patch manifest.
 The overlay preserves upstream Go source headers when generating modified files.
-The deployment staging directory deliberately contains no credentials or guessed
-account owner. No Wasmer application or database is provisioned by the CI job.
+The deployment directory contains no credentials or guessed account owner.
+The runtime-proof job never provisions an app. The separate deployment workflow
+uses the authenticated account and provisions Wasmer-managed MySQL.
