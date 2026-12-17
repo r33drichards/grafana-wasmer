@@ -18,7 +18,9 @@ def redact(text):
             text = text.replace(secret, '[REDACTED]')
     return text
 
-for name in ('build-result.json', 'build.log', 'aot.log', 'grafana-api-create.json',
+for name in ('signal-network-result.json', 'signal-network-unguarded-signals.log',
+             'signal-network-wasi-no-signals.log',
+             'build-result.json', 'build.log', 'aot.log', 'grafana-api-create.json',
              'grafana-api-read.json', 'grafana-runtime-exit.json', 'grafana-runtime.log',
              'grafana-process-samples.jsonl'):
     file = root/'evidence'/name

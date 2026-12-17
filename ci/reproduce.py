@@ -47,6 +47,8 @@ run(['git', 'clone', '--depth=1', '--branch=v13.4.0', 'https://github.com/grafan
 commit = run(['git', 'rev-parse', 'HEAD'], cwd=grafana, capture_output=True, text=True).stdout.strip()
 assert commit == changes['grafana_commit']
 run(['patch', '-p1', '--batch'], cwd=grafana, input=changes['grafana_patch'], text=True)
+run(['patch', '-p1', '--batch', '--fuzz=0'], cwd=grafana,
+    input=changes['grafana_signal_patch'], text=True)
 
 # Pin each diagnostic insertion to the inspected upstream source. A drifted
 # marker must fail the build instead of silently omitting startup evidence.
@@ -100,6 +102,9 @@ run(['go', 'work', 'edit', '-replace=github.com/Yiling-J/theine-go=github.com/Yi
 shutil.copy2(source/'wasix_socket_wasip1.go', root/'wasix_socket_wasip1.go')
 run(['python3', str(source/'11-network-overlay.py')])
 environment.update({'GOOS': 'wasip1', 'GOARCH': 'wasm', 'CGO_ENABLED': '0'})
+# Confirm the diagnosed signal busy loop against delayed external TCP replies
+# before spending time on the full backend rebuild. Both cases run as Wasm.
+run(['python3', str(source/'ci/test-signal-network.py')], timeout=300)
 with (evidence/'build.log').open('w') as log:
     run(['go', 'build', '-p', '4', '-tags=oss,grafana_mysql_only,grafana_wasm_diagnostics',
          '-overlay', str(root/'go-overlay.json'),

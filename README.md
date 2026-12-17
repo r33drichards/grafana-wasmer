@@ -22,10 +22,22 @@ Run [49970522314](https://github.com/r33drichards/grafana-wasmer/actions/runs/49
 passed both compilation stages and logged successful unified-storage MySQL
 migrations, then timed out during API-server initialization before HTTP readiness.
 Authentication, dashboard/query, and restart checks were not reached.
-The next CI build adds bounded, opt-in Go stack/heap samples and startup markers
-to diagnose the stall; these are diagnostics, not an established startup fix.
-The harness now keeps GNU timeout in the server's process group and checks that
-group stops, fixing an orphaned-timeout cleanup issue visible in the failed job.
+Diagnostic run [49977194983](https://github.com/r33drichards/grafana-wasmer/actions/runs/49977194983)
+passed both compilation stages, then timed out before HTTP readiness. All three
+stack samples showed a runnable Go signal receiver alongside delayed MySQL
+reads. Go's WASI target has no native signals; its signal wait busy-yields,
+keeping the single-threaded scheduler runnable ahead of network polling.
+The WASI-only lifecycle guard avoids registering this unsupported receiver.
+Native builds retain signal-driven shutdown and reload. On WASI, **the host
+controls termination; native-signal graceful shutdown and SIGHUP reload are not
+supported**. This candidate fix still requires full-backend runtime verification.
+Before the next full rebuild, CI requires a small Wasm A/B probe: an unguarded
+signal receiver must reproduce a TCP read timeout, while omitting unsupported
+signals must pass 24 delayed round trips over four external TCP connections.
+The native echo process is only a network fixture, never a Grafana substitute.
+Bounded Go stack/heap samples remain enabled. The harness cleanup fix is now
+verified: timeout and Wasmer shared the wrapper's process group, which was empty
+after termination; the runner reported no individual orphan process IDs.
 Its loopback-only TLS fixture still uses
 `skip-verify`, so this test does not establish certificate-chain verification.
 It tests rejection of anonymous and incorrect-password access, authenticated
