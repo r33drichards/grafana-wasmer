@@ -1,4 +1,4 @@
-import json,pathlib,subprocess,secrets,time,os
+import hashlib,json,pathlib,subprocess,secrets,time,os
 r=pathlib.Path.cwd()
 status=r/'evidence/mysql-setup.json'
 name='grafana-wasm-mysql-20261217'
@@ -15,12 +15,18 @@ try:
  p=subprocess.run(['docker','run','-d','--name',name,'--label','openclaw.task=grafana-wasmer-20261216','--cpus','1','--memory','1g','--pids-limit','256','--env-file',str(path),'-p','127.0.0.1:13306:3306','--mount','type=volume,src=grafana-wasm-mysql-20261217,dst=/var/lib/mysql',image_ref,'--max-connections=30'],capture_output=True,text=True)
  if p.returncode: raise RuntimeError('Container creation failed: '+p.stderr[-1000:])
  for i in range(90):
-  p=subprocess.run(['docker','exec',name,'mysqladmin','ping','--silent'],capture_output=True,text=True)
+  p=subprocess.run(['docker','exec',name,'mysqladmin','--protocol=tcp','--host=127.0.0.1','ping','--silent'],capture_output=True,text=True)
   if p.returncode==0: break
   time.sleep(2)
  else: raise RuntimeError('Database not ready within 180 seconds')
+ # Grafana 13.4 reads ca_cert_path even when ssl_mode is skip-verify.
+ # Export only the fixture's public CA, never its private keys or passwords.
+ ca=subprocess.run(['docker','exec',name,'cat','/var/lib/mysql/ca.pem'],capture_output=True,check=True).stdout
+ if b'-----BEGIN CERTIFICATE-----' not in ca or b'PRIVATE KEY' in ca:
+  raise RuntimeError('Database fixture did not provide a public CA certificate')
+ (r/'mysql-ca.pem').write_bytes(ca)
  image=subprocess.run(['docker','image','inspect',image_ref,'--format','{{index .RepoDigests 0}}'],capture_output=True,text=True).stdout.strip()
- status.write_text(json.dumps({'ready':True,'container':name,'image':image,'port':13306,'credential_file':'mysql-test.env'}))
+ status.write_text(json.dumps({'ready':True,'container':name,'image':image,'port':13306,'credential_file':'mysql-test.env','ca_sha256':hashlib.sha256(ca).hexdigest()}))
 except Exception as e:
  status.write_text(json.dumps({'ready':False,'error':str(e)}))
  raise

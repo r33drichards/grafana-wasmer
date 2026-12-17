@@ -56,6 +56,7 @@ try:
     run('prepare-mysql.py')
     config = root/'test-config'
     config.mkdir(mode=0o700)
+    shutil.copy2(root/'mysql-ca.pem', config/'mysql-ca.pem')
     auth = dict(line.split('=', 1) for line in (root/'mysql-test.env').read_text().splitlines())
     with os.fdopen(os.open(config/'auth.json', os.O_WRONLY|os.O_CREAT|os.O_EXCL, 0o600), 'w') as f:
         json.dump(auth, f)

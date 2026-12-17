@@ -14,6 +14,12 @@ certificate-verified outbound HTTPS, and 24/24 inbound HTTP requests.
 Loading the full module exceeded an 8 GiB test machine's available memory.
 The manually dispatched workflow uses a standard 16 GB public GitHub runner to
 compile and test the actual Wasm backend, not a native Grafana substitute.
+Run [49961086134](https://github.com/r33drichards/grafana-wasmer/actions/runs/49961086134)
+reproduced the Wasm build and completed Wasmer Cranelift compilation. Grafana
+started, but exited because its MySQL TLS configuration lacked an explicit CA
+file. The fixture now exports its public CA into Grafana's test configuration;
+the corrected runtime proof is pending. Its loopback-only TLS fixture still uses
+`skip-verify`, so this test does not establish certificate-chain verification.
 It tests rejection of anonymous and incorrect-password access, authenticated
 login, dashboard storage, a built-in datasource query, and restart persistence.
 Successful binary artifacts are preserved as an **unpublished draft release**.
