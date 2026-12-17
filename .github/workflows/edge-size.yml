@@ -1,0 +1,42 @@
+name: Grafana Wasmer size proof
+
+on:
+  workflow_dispatch:
+    inputs:
+      proof_run:
+        description: Successful original runtime-proof run
+        required: true
+        default: '49987708139'
+        type: string
+
+permissions:
+  contents: write # Read and preserve unpublished draft artifacts.
+  actions: read
+
+concurrency:
+  group: grafana-wasmer-size-proof
+  cancel-in-progress: false
+
+jobs:
+  size-proof:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PROOF_RUN: ${{ inputs.proof_run }}
+      GRAFANA_PORT_ROOT: ${{ runner.temp }}/grafana-size-proof
+      BINARYEN_CORES: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Bound size optimization and rerun the real backend proof
+        run: python3 ci/edge-size.py
+      - name: Summarize bounded size attempt
+        if: always()
+        run: |
+          test ! -f "$GRAFANA_PORT_ROOT/evidence/size-result.json" || cat "$GRAFANA_PORT_ROOT/evidence/size-result.json"
+          test ! -f "$GRAFANA_PORT_ROOT/evidence/optimization.log" || tail -c 3000 "$GRAFANA_PORT_ROOT/evidence/optimization.log"
+          python3 ci/summarize.py
