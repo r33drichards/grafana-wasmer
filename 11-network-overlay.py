@@ -1,0 +1,30 @@
+import pathlib,json,subprocess,os
+r=pathlib.Path(os.environ.get('GRAFANA_PORT_ROOT','/data/home/projects/grafana-wasmer-20261216')).resolve()
+goroot=r/'tools/go';d=r/'go-overlay';d.mkdir(exist_ok=True)
+mapping={}
+def put(name,text):
+ p=d/name;p.write_text(text);mapping[str(goroot/'src/net'/name)]=str(p)
+put('net_fake.go',(goroot/'src/net/net_fake.go').read_text().replace('func socket(','func unusedFakeSocket(',1))
+text=(goroot/'src/net/fd_fake.go').read_text()
+text=text.replace('netfd = newFD("tcp", d)','netfd = newFD("tcp", d)\n\tnetfd.family=fd.family\n\tnetfd.sotype=fd.sotype\n\twasixAddresses(netfd)',1)
+put('fd_fake.go',text)
+text=(goroot/'src/net/lookup_unix.go').read_text()
+old='func (r *Resolver) lookupIP(ctx context.Context, network, host string) (addrs []IPAddr, err error) {'
+text=text.replace(old,old+'\n\tif r.Dial == nil {return wasixLookupIP(ctx,network,host)}',1)
+old='func (r *Resolver) lookupHost(ctx context.Context, host string) (addrs []string, err error) {'
+text=text.replace(old,old+'\n\tif r.Dial == nil {ips,e:=wasixLookupIP(ctx,"ip",host);if e!=nil{return nil,e};for _,a:=range ips{addrs=append(addrs,a.String())};return addrs,nil}',1)
+put('lookup_unix.go',text)
+put('wasix_socket_wasip1.go',(r/'wasix_socket_wasip1.go').read_text())
+text=(goroot/'src/runtime/netpoll_wasip1.go').read_text()
+text=text.replace('clock.timeout = uint64(delay)','clock.timeout = uint64(delay)\n\t\t// Wasmer uses one nanosecond for an immediate poll and zero for no timeout.\n\t\tif delay == 0 { clock.timeout = 1 }',1)
+p=d/'netpoll_wasip1.go';p.write_text(text)
+mapping[str(goroot/'src/runtime/netpoll_wasip1.go')]=str(p)
+text=(goroot/'src/net/sockopt_fake.go').read_text()
+text=text.replace('func setKeepAlive(fd *netFD, keepalive bool) error {\n\treturn syscall.ENOPROTOOPT\n}', 'func setKeepAlive(fd *netFD, keepalive bool) error {\n\te:=wasixOptionFlag(uint32(fd.pfd.Sysfd),12,uint32(boolint(keepalive)));if e!=0{return e};return nil\n}')
+put('sockopt_fake.go',text)
+text=(goroot/'src/net/tcpsockopt_stub.go').read_text()
+text=text.replace('func setNoDelay(fd *netFD, noDelay bool) error {\n\treturn syscall.ENOPROTOOPT\n}', 'func setNoDelay(fd *netFD, noDelay bool) error {\n\te:=wasixOptionFlag(uint32(fd.pfd.Sysfd),3,uint32(boolint(noDelay)));if e!=0{return e};return nil\n}')
+put('tcpsockopt_stub.go',text)
+subprocess.run([str(goroot/'bin/gofmt'),'-w',*mapping.values()],check=True)
+(r/'go-overlay.json').write_text(json.dumps({'Replace':mapping},indent=2)+'\n')
+print('WASI-target-only overlay prepared; original Go installation is unchanged')

@@ -1,0 +1,71 @@
+name: Grafana Wasmer runtime proof
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: grafana-wasmer-proof
+  cancel-in-progress: false
+
+jobs:
+  runtime-proof:
+    # Standard public-repository runner: 4 CPUs, 16 GB RAM; not a paid larger runner.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write # Save build artifacts in a draft release, not billed Actions storage.
+    env:
+      GRAFANA_PORT_ROOT: ${{ runner.temp }}/grafana-port
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify free-runner resources and prepare disposable scratch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${{ github.event.repository.visibility }}" = public
+          awk '/MemTotal/ {if ($2 < 14000000) exit 1}' /proc/meminfo
+          free -m
+          # Only remove unused SDKs on this disposable GitHub-hosted runner.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h "$RUNNER_TEMP"
+      - name: Reproduce the pinned Grafana Wasm build
+        run: python3 ci/reproduce.py
+      - name: Compile with Wasmer Cranelift
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout --kill-after=15 900 \
+            "$GRAFANA_PORT_ROOT/tools/wasmer/bin/wasmer" compile \
+            --cranelift --compiler-threads 1 \
+            "$GRAFANA_PORT_ROOT/evidence/grafana-network.wasm" \
+            -o "$GRAFANA_PORT_ROOT/evidence/grafana-network.wasmu" \
+            > "$GRAFANA_PORT_ROOT/evidence/aot.log" 2>&1
+      - name: Verify MySQL, authentication, dashboard queries, and restart persistence
+        run: python3 ci/test-runtime.py
+      - name: Summarize verified results
+        if: always()
+        shell: bash
+        run: |
+          python3 ci/summarize.py
+      - name: Preserve compiled artifacts in an unpublished draft release
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$GRAFANA_PORT_ROOT/evidence"
+          gzip -1 -k grafana-network.wasm
+          gzip -1 -k grafana-network.wasmu
+          sha256sum grafana-network.wasm.gz grafana-network.wasmu.gz > SHA256SUMS
+          gh release create "build-${GITHUB_RUN_ID}" \
+            --repo "$GITHUB_REPOSITORY" --draft \
+            --title "Grafana Wasmer proof ${GITHUB_RUN_ID}" \
+            --notes "Experimental port. See this workflow's API and restart evidence. No Wasmer deployment is implied." \
+            grafana-network.wasm.gz grafana-network.wasmu.gz SHA256SUMS \
+            build-result.json grafana-api-create.json grafana-api-read.json

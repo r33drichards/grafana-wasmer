@@ -1,0 +1,7 @@
+build/
+work/
+evidence/
+test-config/
+*.env
+.wasmer/
+__pycache__/
