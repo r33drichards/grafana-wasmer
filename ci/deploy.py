@@ -102,7 +102,16 @@ def verified_proof():
         raise RuntimeError('Selected build does not match current runtime source/test inputs')
     RESULT.update({'proof_run': proof['html_url'], 'proof_sha': proof['head_sha'],
                    'deployment_sha': os.environ['GITHUB_SHA']})
-    release = github(f'repos/{REPO}/releases/tags/build-{requested}')
+    # The tag endpoint excludes unpublished drafts; find the draft by its tag
+    # in the authenticated release inventory instead. Never publish it to read it.
+    release = None
+    for page in range(1, 11):
+        releases = github(f'repos/{REPO}/releases?per_page=100&page={page}')
+        release = next((item for item in releases if item['tag_name'] == f'build-{requested}'), None)
+        if release or len(releases) < 100:
+            break
+    if release is None:
+        raise RuntimeError('Verified build draft release was not visible to the workflow token')
     assert release['draft'], 'Proof artifacts must remain in an unpublished draft'
     names = ['grafana-network.wasm.gz', 'SHA256SUMS', 'build-result.json',
              'grafana-api-create.json', 'grafana-api-read.json']
