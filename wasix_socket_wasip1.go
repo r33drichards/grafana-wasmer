@@ -13,6 +13,8 @@ import (
 // These layouts and enum values match Wasmer 7.6.0's WASIX socket ABI.
 type wasixAddress struct { Family uint8; Padding uint8; Bytes [18]byte }
 type wasixIP struct { Family uint8; Padding uint8; Bytes [16]byte }
+// lib/wasi-types/src/wasi/bindings.rs: Sockoption::ReuseAddr (not ReusePort).
+const wasixReuseAddr uint32 = 2
 
 func boolint(value bool) int { if value { return 1 }; return 0 }
 
@@ -90,6 +92,10 @@ func socket(ctx context.Context, network string, family, sotype, proto int, ipv6
  if err:=syscall.SetNonblock(int(raw),true);err!=nil{return nil,err}
  if err:=fd.init();err!=nil{return nil,err}
  if ipv6only {if e:=wasixOptionFlag(raw,5,1);e!=0{return nil,os.NewSyscallError("IPV6_V6ONLY",e)}}
+ // Match Go's native setDefaultListenerSockopts: permit immediate restart
+ // after accepted connections enter TIME_WAIT. Keep live listeners exclusive.
+ // Wasmer consumes this property in sock_bind, so set it before binding.
+ if raddr==nil {if e:=wasixOptionFlag(raw,wasixReuseAddr,1);e!=0{return nil,os.NewSyscallError("SO_REUSEADDR",e)}}
  if control!=nil {
   addr:="";if raddr!=nil {addr=raddr.String()} else if laddr!=nil {addr=laddr.String()}
   if err:=control(ctx,network,addr,newRawConn(fd));err!=nil{return nil,err}

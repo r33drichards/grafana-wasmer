@@ -20,6 +20,8 @@ def redact(text):
 
 for name in ('signal-network-result.json', 'signal-network-unguarded-signals.log',
              'signal-network-wasi-no-signals.log',
+             'listener-restart-result.json', 'listener-restart-exclusive.log',
+             'listener-restart-0.log', 'listener-restart-1.log', 'listener-restart-2.log',
              'build-result.json', 'build.log', 'aot.log', 'grafana-api-create.json',
              'grafana-api-read.json', 'grafana-runtime-exit.json', 'grafana-runtime.log',
              'grafana-process-samples.jsonl'):
@@ -27,6 +29,11 @@ for name in ('signal-network-result.json', 'signal-network-unguarded-signals.log
     if file.exists():
         print(name)
         print(redact(file.read_text(errors='replace')[-14000:]))
+
+# Restart rotates the first runtime log. Keep its bounded, redacted tail too.
+for file in sorted((root/'evidence').glob('grafana-runtime-[0-9]*.log'))[-2:]:
+    print(file.name)
+    print(redact(file.read_text(errors='replace')[-14000:]))
 
 for file in sorted((root/'test-tmp').glob('grafana-startup-*.txt'))[:3]:
     text = redact(file.read_text(errors='replace'))

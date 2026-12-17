@@ -30,11 +30,29 @@ keeping the single-threaded scheduler runnable ahead of network polling.
 The WASI-only lifecycle guard avoids registering this unsupported receiver.
 Native builds retain signal-driven shutdown and reload. On WASI, **the host
 controls termination; native-signal graceful shutdown and SIGHUP reload are not
-supported**. This candidate fix still requires full-backend runtime verification.
+supported**.
 Before the next full rebuild, CI requires a small Wasm A/B probe: an unguarded
 signal receiver must reproduce a TCP read timeout, while omitting unsupported
 signals must pass 24 delayed round trips over four external TCP connections.
 The native echo process is only a network fixture, never a Grafana substitute.
+Run [49984431568](https://github.com/r33drichards/grafana-wasmer/actions/runs/49984431568)
+passed that A/B regression (unguarded read timed out; guarded case completed
+24 round trips), both compilation stages, and the actual backend's first-start
+database health, negative/positive authentication, dashboard save/load and
+datasource query checks. The signal guard therefore recovered initial startup.
+Restart then failed with `sock_bind: Address already in use`; the first process
+group was already empty. **Restart persistence is not yet proven.**
+
+The socket overlay lacked native Go's default listener `SO_REUSEADDR` setting.
+It now sets WASIX `ReuseAddr` before binding and propagates errors; it does not
+enable `ReusePort`, change the HTTP port, or wait out TCP's TIME_WAIT interval.
+The pinned definitions are [Go's listener defaults](https://github.com/golang/go/blob/go1.27.4/src/net/sockopt_linux.go)
+and [Wasmer's socket-option ABI](https://github.com/wasmerio/wasmer/blob/v7.6.0/lib/wasi-types/src/wasi/bindings.rs).
+A mandatory remote preflight runs three separate Wasm listeners consecutively
+on the same address, byte-checks each exchange against a native client, observes
+server-side TIME_WAIT, and requires a concurrent listener to fail specifically
+with address-in-use. This restart fix and the complete backend persistence test
+still require remote validation. Existing authentication assertions are unchanged.
 Bounded Go stack/heap samples remain enabled. The harness cleanup fix is now
 verified: timeout and Wasmer shared the wrapper's process group, which was empty
 after termination; the runner reported no individual orphan process IDs.

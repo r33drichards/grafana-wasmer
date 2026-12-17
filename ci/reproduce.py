@@ -105,6 +105,9 @@ environment.update({'GOOS': 'wasip1', 'GOARCH': 'wasm', 'CGO_ENABLED': '0'})
 # Confirm the diagnosed signal busy loop against delayed external TCP replies
 # before spending time on the full backend rebuild. Both cases run as Wasm.
 run(['python3', str(source/'ci/test-signal-network.py')], timeout=300)
+# Require real separate-process listener restarts across server-side TIME_WAIT,
+# with exclusive live binding, before rebuilding the full backend.
+run(['python3', str(source/'ci/test-listener-restart.py')], timeout=300)
 with (evidence/'build.log').open('w') as log:
     run(['go', 'build', '-p', '4', '-tags=oss,grafana_mysql_only,grafana_wasm_diagnostics',
          '-overlay', str(root/'go-overlay.json'),
