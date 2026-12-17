@@ -201,25 +201,31 @@ def set_secrets(app, root_url):
     assert result['success'] is True
 
 
-def write_config(owner, bootstrap=False):
+def write_config(owner, bootstrap=False, nonce=None):
     config = {'kind': 'wasmer.io/App.v0', 'name': 'grafana', 'owner': owner,
               'description': MARKER, 'package': '.', 'debug': False,
               'env': {'PORT': '8080'},
               'capabilities': {'database': {'engine': 'mysql'}},
-              'locality': {'regions': ['fr-roub1']},
-              'health_checks': [{'http': {'method': 'get', 'path': '/api/health',
-                  'interval': '30s', 'timeout': '10s', 'unhealthy_threshold': 3,
-                  'healthy_threshold': 1, 'expected_status_codes': [200]}}]}
+              'locality': {'regions': ['fr-roub1']}}
     if bootstrap:
         # Establish app identity/database without ever creating the default admin.
         # The real credentials are saved as sensitive app variables before login is enabled.
         config['env'].update({'GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION': 'true',
                               'GF_AUTH_DISABLE_LOGIN_FORM': 'true', 'GF_AUTH_BASIC_ENABLED': 'false'})
-    (PACKAGE / 'app.yaml').write_text(json.dumps(config, indent=2) + '\n')
+    if nonce is not None:
+        config['env']['GRAFANA_DEPLOY_PROOF'] = nonce
+    # Pinned 7.6.0 uses a serde YAML enum, which requires !http rather than
+    # the map form in the current docs. JSON flow values are valid YAML for
+    # the remaining fields. Never parse CLI-rewritten YAML as JSON afterward.
+    encoded = ''.join(key + ': ' + json.dumps(value) + '\n' for key, value in config.items())
+    encoded += ('health_checks:\n  - !http\n    method: get\n    path: /api/health\n'
+                '    interval: 30s\n    timeout: 10s\n    unhealthy_threshold: 3\n'
+                '    healthy_threshold: 1\n    expected_status_codes: [200]\n')
+    (PACKAGE / 'app.yaml').write_text(encoded)
 
 
-def deploy_preview(wasmer, owner, bootstrap=False):
-    write_config(owner, bootstrap)
+def deploy_preview(wasmer, owner, bootstrap=False, nonce=None):
+    write_config(owner, bootstrap, nonce)
     output = run([wasmer, 'deploy', '--dir', PACKAGE, '--non-interactive',
                   '--publish-package', '--no-wait', '--no-default', '--format', 'json'], timeout=900)
     # CLI JSON is captured, never printed (future CLI output could contain config).
@@ -336,12 +342,7 @@ def main():
     RESULT['preview_checks'] = api_checks(candidate['url'], create=True)
     # A second version verifies managed storage without re-creating smoke records.
     # Include a non-secret nonce so the platform creates a distinct deployment.
-    config = json.loads((PACKAGE / 'app.yaml').read_text())
-    config['env']['GRAFANA_DEPLOY_PROOF'] = os.environ['GITHUB_RUN_ID']
-    (PACKAGE / 'app.yaml').write_text(json.dumps(config, indent=2) + '\n')
-    output = run([wasmer, 'deploy', '--dir', PACKAGE, '--non-interactive',
-                  '--publish-package', '--no-wait', '--no-default', '--format', 'json'], timeout=900)
-    persisted = json.loads(output)
+    persisted = deploy_preview(wasmer, owner, nonce=os.environ['GITHUB_RUN_ID'])
     RESULT['persistence_checks'] = api_checks(persisted['url'])
     RESULT['candidate_id'] = persisted['id']
     current = get_app(owner)
