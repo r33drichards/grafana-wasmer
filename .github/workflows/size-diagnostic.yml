@@ -34,6 +34,7 @@ jobs:
           GRAFANA_PORT_ROOT: ${{ runner.temp }}/grafana-size-diagnostic
         run: |
           python3 -m py_compile ci/diagnose-size.py
+          python3 ci/diagnose-size.py --self-test
           timeout --kill-after=10 480 python3 ci/diagnose-size.py
       - name: Preserve diagnostic in job summary
         if: always()

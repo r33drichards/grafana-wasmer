@@ -8,6 +8,7 @@ import re
 import resource
 import subprocess
 import sys
+import tempfile
 import time
 
 import deploy
@@ -44,6 +45,8 @@ def analyze(path):
               'zero_runs': {str(n): {'count': 0, 'bytes': 0} for n in THRESHOLDS}}
     zero_bytes = payload_bytes = segment_count = 0
     largest_runs = []
+    ranges = []
+    ordered = True
     previous_end = 0
     started = time.monotonic()
     with path.open('rb') as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data:
@@ -66,12 +69,17 @@ def analyze(path):
                     if mode != 0 or data[cursor:cursor + 1] != b'\x41':
                         raise ValueError('Expected active memory-zero i32.const data segment')
                     offset, cursor = leb(data, cursor + 1, end, signed=True)
-                    if offset < previous_end or data[cursor:cursor + 1] != b'\x0b':
-                        raise ValueError('Overlapping, unsorted, or unsupported data segment')
+                    if data[cursor:cursor + 1] != b'\x0b':
+                        raise ValueError('Unsupported offset expression')
+                    offset &= 0xffffffff
                     size, cursor = leb(data, cursor + 1, end)
                     stop = cursor + size
                     if stop > end:
                         raise ValueError('Data extends beyond section')
+                    if offset + size > 2**32:
+                        raise ValueError('Data extends beyond 32-bit memory')
+                    ordered = ordered and offset >= previous_end
+                    ranges.append((offset, offset + size))
                     payload_bytes += size
                     for chunk in range(cursor, stop, 1024**2):
                         zero_bytes += data[chunk:min(chunk + 1024**2, stop)].count(b'\0')
@@ -93,9 +101,16 @@ def analyze(path):
             position = end
     if not segment_count:
         raise ValueError('No data segments found')
+    highest_end = overlap_count = 0
+    for start, end in sorted(ranges):
+        if start < highest_end and start != end:
+            overlap_count += 1
+        highest_end = max(highest_end, end)
     # These intentionally optimistic bounds ignore all replacement headers and
     # frontend/package bytes. They can rule packing OUT, never prove it safe or fit.
     report.update({'analysis_passed': True, 'data_segments': segment_count,
+                   'data_segments_in_address_order': ordered,
+                   'overlapping_data_segments': overlap_count,
                    'linker_segment_cap_reached': segment_count == 100000,
                    'data_payload_bytes': payload_bytes, 'data_zero_bytes': zero_bytes,
                    'optimistic_module_bytes_if_every_data_zero_removed': path.stat().st_size - zero_bytes,
@@ -107,15 +122,44 @@ def analyze(path):
                    'limits': {'cores': 1, 'address_space_bytes': 2 * 1024**3,
                               'cpu_seconds': 120, 'wall_seconds': 180},
                    'note': 'Optimistic bounds only; no module transformation, runtime test, or deployment.'})
-    print(json.dumps(report, indent=2))
+    return report
+
+
+def self_test():
+    # Valid Wasm data need not be in address order. Exercise that case and
+    # verify counting is confined to payload bytes, not binary section headers.
+    payload = (b'\x02\x00\x41\x20\x0b\x09A' + b'\0' * 8 +
+               b'\x00\x41\x00\x0b\x12B' + b'\0' * 16 + b'C')
+    module = b'\0asm\x01\0\0\0\x05\x03\x01\x00\x01\x0b' + bytes([len(payload)]) + payload
+    with tempfile.TemporaryDirectory() as folder:
+        path = pathlib.Path(folder) / 'fixture.wasm'
+        path.write_bytes(module)
+        result = analyze(path)
+        assert result['analysis_passed'] and result['data_segments'] == 2
+        assert not result['data_segments_in_address_order']
+        assert result['overlapping_data_segments'] == 0
+        assert result['data_zero_bytes'] == 24
+        assert result['zero_runs']['8'] == {'count': 2, 'bytes': 24}
+        assert result['zero_runs']['16'] == {'count': 1, 'bytes': 16}
+        path.write_bytes(module[:-1])
+        try:
+            analyze(path)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('Truncated module was accepted')
+    print('Read-only diagnostic fixtures passed')
 
 
 def main():
     if os.environ.get('GITHUB_ACTIONS') != 'true':
         raise RuntimeError('This diagnostic runs only on the disposable hosted runner')
     os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
+    if sys.argv[1:] == ['--self-test']:
+        self_test()
+        return
     if len(sys.argv) > 1:
-        analyze(pathlib.Path(sys.argv[1]))
+        print(json.dumps(analyze(pathlib.Path(sys.argv[1])), indent=2))
         return
     deploy.ROOT.mkdir(parents=True)
     deploy.EVIDENCE.mkdir()
