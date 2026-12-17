@@ -17,8 +17,16 @@ compile and test the actual Wasm backend, not a native Grafana substitute.
 Run [49961086134](https://github.com/r33drichards/grafana-wasmer/actions/runs/49961086134)
 reproduced the Wasm build and completed Wasmer Cranelift compilation. Grafana
 started, but exited because its MySQL TLS configuration lacked an explicit CA
-file. The fixture now exports its public CA into Grafana's test configuration;
-the corrected runtime proof is pending. Its loopback-only TLS fixture still uses
+file. The fixture now exports its public CA into Grafana's test configuration.
+Run [49970522314](https://github.com/r33drichards/grafana-wasmer/actions/runs/49970522314)
+passed both compilation stages and logged successful unified-storage MySQL
+migrations, then timed out during API-server initialization before HTTP readiness.
+Authentication, dashboard/query, and restart checks were not reached.
+The next CI build adds bounded, opt-in Go stack/heap samples and startup markers
+to diagnose the stall; these are diagnostics, not an established startup fix.
+The harness now keeps GNU timeout in the server's process group and checks that
+group stops, fixing an orphaned-timeout cleanup issue visible in the failed job.
+Its loopback-only TLS fixture still uses
 `skip-verify`, so this test does not establish certificate-chain verification.
 It tests rejection of anonymous and incorrect-password access, authenticated
 login, dashboard storage, a built-in datasource query, and restart persistence.

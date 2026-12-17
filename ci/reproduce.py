@@ -48,6 +48,43 @@ commit = run(['git', 'rev-parse', 'HEAD'], cwd=grafana, capture_output=True, tex
 assert commit == changes['grafana_commit']
 run(['patch', '-p1', '--batch'], cwd=grafana, input=changes['grafana_patch'], text=True)
 
+# Pin each diagnostic insertion to the inspected upstream source. A drifted
+# marker must fail the build instead of silently omitting startup evidence.
+startup_markers = {
+    'pkg/services/apiserver/builder/helper.go': [
+        ('for group, buildersForGroup := range buildersGroupMap {',
+         '\n\t\tklog.InfoS("WASM_STARTUP builder begin", "group", group)'),
+        ('if err := server.InstallAPIGroup(&g); err != nil {',
+         None),
+    ],
+    'pkg/services/apiserver/appinstaller/installer.go': [
+        ('logger.Debug("Installing APIs for app installer", "app", installer.ManifestData().AppName)',
+         '\n\t\tlogger.Info("WASM_STARTUP app begin", "app", installer.ManifestData().AppName)'),
+    ],
+    'pkg/services/apiserver/service.go': [
+        ('// Install the API group+version for existing builders',
+         '\n\ts.log.Info("WASM_STARTUP builder installation")'),
+        ('if err := appinstaller.InstallAPIs(', None),
+        ('prepared := server.PrepareRun()',
+         '\n\ts.log.Info("WASM_STARTUP core server prepared")'),
+    ],
+}
+for relative, markers in startup_markers.items():
+    file = grafana/relative
+    text = file.read_text()
+    for marker, suffix in markers:
+        assert text.count(marker) == 1, (relative, marker)
+        if suffix is not None:
+            text = text.replace(marker, marker+suffix, 1)
+        elif marker.startswith('if err := server.InstallAPIGroup'):
+            text = text.replace(marker, 'klog.InfoS("WASM_STARTUP builder storage ready", "group", group)\n\t\t'+marker, 1)
+        else:
+            text = text.replace(marker, 's.log.Info("WASM_STARTUP app installation")\n\t'+marker, 1)
+    file.write_text(text)
+shutil.copy2(source/'ci/wasm-startup-diagnostics.go', grafana/'pkg/cmd/grafana/wasm_startup_diagnostics.go')
+run(['gofmt', '-w', *[str(grafana/name) for name in startup_markers],
+     str(grafana/'pkg/cmd/grafana/wasm_startup_diagnostics.go')])
+
 for module in changes['modules']:
     data = run(['go', 'mod', 'download', '-json', module['name']+'@'+module['version']],
                capture_output=True, text=True)
@@ -64,7 +101,7 @@ shutil.copy2(source/'wasix_socket_wasip1.go', root/'wasix_socket_wasip1.go')
 run(['python3', str(source/'11-network-overlay.py')])
 environment.update({'GOOS': 'wasip1', 'GOARCH': 'wasm', 'CGO_ENABLED': '0'})
 with (evidence/'build.log').open('w') as log:
-    run(['go', 'build', '-p', '4', '-tags=oss,grafana_mysql_only',
+    run(['go', 'build', '-p', '4', '-tags=oss,grafana_mysql_only,grafana_wasm_diagnostics',
          '-overlay', str(root/'go-overlay.json'),
          '-ldflags=-s -w -X main.version=13.4.0-wasmer-port -X main.commit='+commit+' -X main.buildBranch=wasmer-port',
          '-o', str(evidence/'grafana-network.wasm'), './pkg/cmd/grafana'],

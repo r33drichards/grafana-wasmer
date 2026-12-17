@@ -19,8 +19,21 @@ def redact(text):
     return text
 
 for name in ('build-result.json', 'build.log', 'aot.log', 'grafana-api-create.json',
-             'grafana-api-read.json', 'grafana-runtime-exit.json', 'grafana-runtime.log'):
+             'grafana-api-read.json', 'grafana-runtime-exit.json', 'grafana-runtime.log',
+             'grafana-process-samples.jsonl'):
     file = root/'evidence'/name
     if file.exists():
         print(name)
         print(redact(file.read_text(errors='replace')[-14000:]))
+
+for file in sorted((root/'test-tmp').glob('grafana-startup-*.txt'))[:3]:
+    text = redact(file.read_text(errors='replace'))
+    blocks = text.split('\n\n')
+    priority = [block for block in blocks if 'WASM_STARTUP_SAMPLE' in block or
+                '/services/apiserver/' in block or '/pkg/server/' in block]
+    remainder = [block for block in blocks if block not in priority]
+    excerpt = '\n\n'.join(priority+remainder)
+    print(file.name, 'prioritized startup stacks; output capped at 128 KiB')
+    print(excerpt[:131072])
+    if len(excerpt) > 131072:
+        print('DIAGNOSTIC_OUTPUT_TRUNCATED')

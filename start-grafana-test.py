@@ -18,11 +18,14 @@ if jobfile.exists():
 engine=sys.argv[1] if len(sys.argv)>1 else 'v8'
 if engine not in ('v8','singlepass','cranelift'):raise ValueError('Unsupported compiler')
 module=os.environ.get('GRAFANA_WASM_MODULE',str(r/'evidence/grafana-network.wasm'))
-args=['timeout','--kill-after=10','900',str(r/'tools/wasmer/bin/wasmer'),'run','--'+engine,'--compiler-threads','2',module,'--net',
+# Keep timeout and Wasmer in the wrapper's process group so stop_server kills
+# the actual server too; otherwise timeout creates an orphaned process group.
+args=['timeout','--foreground','--kill-after=10','900',str(r/'tools/wasmer/bin/wasmer'),'run','--'+engine,'--compiler-threads','2',module,'--net',
  '--volume',str(r/'runtime-home')+':/grafana','--volume',str(config)+':/test',
  '--volume',str(r/'run-data')+':/var/lib/grafana','--volume',str(r/'run-logs')+':/var/log/grafana',
  '--volume',str(r/'test-tmp')+':/tmp','--volume','/etc/ssl/certs:/etc/ssl/certs',
  '--env','SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt','--env','HOME=/var/lib/grafana','--env','GOMEMLIMIT=1GiB',
+ '--env','GRAFANA_WASM_DIAGNOSTICS=1',
  '--','server','--homepath=/grafana','--config=/test/grafana.ini']
 log=r/'evidence/grafana-runtime.log'
 if log.exists():log.rename(log.with_name('grafana-runtime-'+str(int(time.time()))+'.log'))

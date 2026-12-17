@@ -33,7 +33,9 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h "$RUNNER_TEMP"
       - name: Reproduce the pinned Grafana Wasm build
-        run: python3 ci/reproduce.py
+        run: |
+          python3 -m compileall -q ci *.py
+          python3 ci/reproduce.py
       - name: Compile with Wasmer Cranelift
         shell: bash
         run: |
