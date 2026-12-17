@@ -1,0 +1,43 @@
+name: Grafana Wasmer read-only size diagnostic
+
+on:
+  workflow_dispatch:
+    inputs:
+      proof_run:
+        description: Successful original runtime-proof run
+        required: true
+        default: '49987708139'
+        type: string
+
+permissions:
+  contents: write # Required to read unpublished draft artifacts; no release mutation.
+  actions: read
+
+concurrency:
+  group: grafana-wasmer-size-diagnostic
+  cancel-in-progress: false
+
+jobs:
+  diagnose:
+    if: github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Inspect verified artifact without changing executable bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROOF_RUN: ${{ inputs.proof_run }}
+          GRAFANA_PORT_ROOT: ${{ runner.temp }}/grafana-size-diagnostic
+        run: |
+          python3 -m py_compile ci/diagnose-size.py
+          timeout --kill-after=10 480 python3 ci/diagnose-size.py
+      - name: Preserve diagnostic in job summary
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/grafana-size-diagnostic/evidence/size-diagnostic.json"; then
+            cat "$RUNNER_TEMP/grafana-size-diagnostic/evidence/size-diagnostic.json" >> "$GITHUB_STEP_SUMMARY"
+          fi
