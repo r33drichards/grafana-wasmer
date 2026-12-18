@@ -4,9 +4,22 @@ This is a reproducible portability investigation of Grafana 13.4.0
 (`4382f47d9e675888cc1d547a3c6dd559b255a358`) with Go 1.27.4 and Wasmer 7.6.0.
 The actual Wasm backend passed all 16 API assertions, including MySQL-backed
 restart persistence, in [run 49987708139](https://github.com/r33drichards/grafana-wasmer/actions/runs/49987708139).
-Automatic Edge deployment is configured in [deploy/README.md](deploy/README.md);
-the deployment workflow reports the live URL only after preview and live checks.
-Runtime proof alone does not establish Edge compatibility.
+Automatic Edge deployment is configured in [deploy/README.md](deploy/README.md),
+but the attempted registry upload was rejected at its 512 MiB complete-package
+limit. No Wasmer application or database was deployed. Runtime proof alone does
+not establish Edge compatibility.
+
+## Original binary release
+
+The original tested build is publicly available as the experimental prerelease
+[build-49987708139](https://github.com/r33drichards/grafana-wasmer/releases/tag/build-49987708139).
+Download `grafana-network.wasm.gz`: 143,856,583 bytes compressed, expanding to
+the unchanged **701,649,612-byte (669.15 MiB)** Wasm module. The release includes
+checksums, API evidence, exact source links, and the optional Linux x86-64
+Wasmer 7.6.0 precompiled artifact. It is a backend artifact, not a standalone
+Grafana distribution; matching frontend assets, configuration, and an external
+database are required. No rebuild or bytecode optimization was performed for
+this publication.
 
 The full backend compiles to a 670 MiB Wasm module. Dependency ports retain
 MySQL/PostgreSQL authorization logic and return errors for unsupported SQLite,
@@ -64,7 +77,9 @@ Its loopback-only TLS fixture still uses
 `skip-verify`, so this test does not establish certificate-chain verification.
 It tests rejection of anonymous and incorrect-password access, authenticated
 login, dashboard storage, a built-in datasource query, and restart persistence.
-Successful binary artifacts are preserved as an **unpublished draft release**.
+The workflow initially preserves successful binary artifacts as unpublished
+draft releases. The original `build-49987708139` was explicitly published on
+2026-12-18; later proofs still require a separate publication decision.
 
 ## Reproduce on a sufficiently sized remote machine
 
